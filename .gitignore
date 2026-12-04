@@ -15,6 +15,8 @@ data/*.txt
 *.onnx
 *.bin
 *.safetensors
+*.model
+*.vocab
 
 # Virtual environment & caches
 venv/
