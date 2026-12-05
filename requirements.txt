@@ -17,8 +17,9 @@ nbformat>=5.10.0
 nbconvert>=7.16.0
 ipykernel>=6.29.0
 
-# Pool C (Task C1: English-to-Urdu NMT)
+# Pool C (Tasks C1, C2, C3: NMT, Summarisation, Image Captioning)
 torch==2.2.2
+torchvision==0.17.2
 datasets==3.2.0
 transformers==4.46.3
 tokenizers<0.21
@@ -27,6 +28,9 @@ pyarrow==18.1.0
 sentencepiece==0.2.0
 sacrebleu>=2.4.0
 sacremoses>=0.1.0
+rouge-score>=0.1.2
+nltk>=3.10.0
+Pillow>=10.0.0
 tqdm>=4.66.0
 arabic-reshaper>=3.0.0
 python-bidi>=0.6.0
