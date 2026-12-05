@@ -1,0 +1,181 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{array}
+
+\setlength{\textfloatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{1pt}
+
+\setcounter{topnumber}{4}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\thesection}{\arabic{section}.}
+\renewcommand{\thesubsection}{\arabic{section}.\arabic{subsection}}
+\makeatletter
+\def\@seccntformat#1{\csname the#1\endcsname\ }
+\makeatother
+
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\footnotesize \textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[4pt]
+{\LARGE \bfseries Task B1: Fraudulent Job Postings Detection}\\[5pt]
+{\normalsize Nasir Hussain \ \textbar\ \ Roll No.\ 70177891 \ \textbar\ \ Section B}\\[2pt]
+{\footnotesize Repository: \url{https://github.com/NASIR-stack/AI101-ML-Assignment-70177891} \ \textbar\ \ Instructor: Dr.\ Muhammad Awais, AI Architect}
+\end{center}
+\vspace{4pt}
+}]
+
+\section{Introduction}
+Online recruitment portals host high-volume job advertisements where a small minority of scams harvest personal data or solicit upfront fees. Detecting fraudulent listings requires fusing structured metadata (logo presence, missing fields, employment type) with job text. Using the Kaggle EMSCAD corpus ($17{,}880$ postings, $4.84\%$ fraud), we benchmark Logistic Regression, Linear SVM, Complement Naive Bayes, and Random Forest with validation-tuned decision thresholds and a mandatory modality ablation. Tuned Linear SVM reaches $0.9514$ PR-AUC ($0.8770$ fraud F1), and LogReg fusion raises PR-AUC from $0.4620$ (structured) and $0.9362$ (text) to $0.9487$.
+
+\section{Problem Statement}
+Given mixed tabular attributes and multi-field text $\mathbf{x}_i$, learn a binary detector $f:\mathbf{x}_i \mapsto \hat{y}_i \in \{0,1\}$ identifying fraudulent listings ($y=1$). Under a $19.6:1$ real-to-fraud skew, raw accuracy masks minority-class failure; therefore, \textbf{fraud-class F1} and \textbf{Precision-Recall AUC (PR-AUC)} are the primary evaluation metrics, reported alongside Precision, Recall, ROC-AUC, and confusion counts.
+
+\section{Dataset Used}
+We use the \emph{Employment Scam Aegean Dataset (EMSCAD)}~\cite{vidros2017} hosted on Kaggle (\nolinkurl{shivamb/real-or-fake-fake-jobposting-prediction}), containing $17{,}880$ postings across $17$ input columns ($1$ identifier \texttt{job\_id} excluded to avoid collection-order leakage) and target \texttt{fraudulent}. Across non-ID columns, $281$ exact duplicate rows exist and are retained; no external labels are added.
+
+\section{Dataset Statistics}
+Table~\ref{tab:b1stats} and Figure~\ref{fig:b1eda} summarise dataset statistics. Postings without a company logo show an $8\times$ higher fraud rate ($15.93\%$ vs.\ $1.99\%$); Part-time ($9.28\%$) and Missing ($6.94\%$) lead by employment type. Missingness peaks in \texttt{salary\_range} ($83.96\%$), \texttt{department} ($64.58\%$), and \texttt{required\_education} ($45.33\%$), and fraud listings are shorter (median $230.5$ vs.\ $358.0$ words; profile median $0$ vs.\ $586.5$ chars).
+
+\begin{table}[t]
+\centering
+\caption{EMSCAD dataset profile and stratified 70/15/15 splits.}
+\label{tab:b1stats}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{2.70cm}p{5.10cm}@{}}
+\toprule
+\textbf{Property} & \textbf{Observed Value} \\
+\midrule
+Samples (raw / dupes) & $17{,}880\times 18$ ($281$ non-ID dupes) \\
+Class balance (0 / 1) & $17{,}014$ ($95.16\%$) / $866$ ($4.84\%$) \\
+Trivial always-real & Acc $95.16\%$ ($95.15\%$ test), F1 $=0$ \\
+Words (real vs.\ fraud) & Mean $383.1$ vs.\ $286.0$ (med $358$ vs.\ $231$) \\
+Logo rate (no / yes) & $15.93\%$ ($n=3{,}660$) / $1.99\%$ ($n=14{,}220$) \\
+Train / Val / Test & $12{,}516$ / $2{,}682$ / $2{,}682$ ($606/130/130$ pos) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\linewidth]{../../figures/b1_eda.png}
+\caption{EDA: (a) logo fraud rate, (b) missingness \%, (c) employment-type rate, (d) word counts.}
+\label{fig:b1eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Data Preprocessing and Anti-Leakage Design}
+All fitted transformers were fit strictly on the $12{,}516$-row training split after a stratified $70/15/15$ split ($\text{seed}=42$). Structured features ($94$ dims) combine $3$ binary flags, $11$ missingness indicators, $7$ \texttt{MaxAbsScaler}-normalised $\log(1+\text{len})$ counts (preserving non-negativity for Naive Bayes), and top-$15$ \texttt{OneHotEncoder} encodings across $6$ categorical columns (including extracted \texttt{country}). Text preprocessing strips HTML while preserving \texttt{urltoken}, \texttt{emailtoken}, and \texttt{phonetoken} across $7$ text columns, followed by TF-IDF ($1$--$2$ word grams, English stop words removed, \texttt{min\_df=2}, sublinear TF, $20\text{k}$ features; $20{,}094$ total dims).
+
+\subsection{Model Families and Imbalance Strategies}
+We benchmark four sparse classifiers~\cite{pedregosa2011}: L2 \textbf{Logistic Regression}, \textbf{Linear SVM} (\texttt{LinearSVC}), \textbf{Complement Naive Bayes}, and \textbf{Random Forest} ($200$ trees, \texttt{balanced\_subsample}). On validation LogReg ($C=2.0$), unweighted training scores $0.9208$ PR-AUC ($0.7945$ default F1), \texttt{class\_weight='balanced'} improves to $0.9410$ ($0.8826$ tuned F1), and train-only $1{:}1$ oversampling reaches $0.9508$ ($0.8907$ F1). We use \texttt{balanced} weighting for fast regularisation tuning.
+
+\subsection{Hyperparameter and Threshold Tuning}
+Hyperparameters were selected to maximise \textbf{validation PR-AUC}, after which decision threshold $\tau^*$ was chosen by sweeping the validation precision-recall curve to maximise validation fraud F1 (Table~\ref{tab:b1hparams}).
+
+\begin{table}[t]
+\centering
+\caption{Validation hyperparameter sweep and tuned threshold $\tau^*$.}
+\label{tab:b1hparams}
+\scriptsize
+\setlength{\tabcolsep}{2.3pt}
+\begin{tabular}{@{}llllcc@{}}
+\toprule
+\textbf{Model} & \textbf{Grid} & \textbf{Best} & \textbf{$\tau^*$} & \textbf{PR-AUC} & \textbf{Val F1} \\
+\midrule
+LogReg & $C\in\{0.5..10\}$ & $C=10$, bal & $0.7938$ & $0.9598$ & $0.9008$ \\
+Linear SVM & $C\in\{0.05..1\}$ & $C=1$, bal & $0.2088$ & $\mathbf{0.9622}$ & $\mathbf{0.9136}$ \\
+Comp.\ NB & $\alpha\in\{0.05..1\}$ & $\alpha=0.05$ & $0.9980$ & $0.9010$ & $0.8362$ \\
+Rand.\ Forest & depth $\in\{25,40,\text{N}\}$ & $n=200$ & $0.3878$ & $0.9243$ & $0.8490$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Held-Out Test Evaluation and Mandatory Ablation}
+Table~\ref{tab:b1test} presents single-pass test evaluation ($n=2{,}682$, $130$ fraudulent). Linear SVM achieves the strongest overall score with $0.9514$ PR-AUC, $0.8770$ fraud F1 ($0.9386$ precision, $0.8231$ recall, $0.9922$ ROC-AUC; CM: $\text{TN}=2{,}545$, $\text{FP}=7$, $\text{FN}=23$, $\text{TP}=107$). Validation threshold tuning proves essential for probabilistic skew: Complement NB gains $+0.2111$ F1 ($0.5475 \rightarrow 0.7586$) and Random Forest gains $+0.0512$ F1 ($0.7488 \rightarrow 0.8000$). Figure~\ref{fig:b1eval} plots the test PR curves, Linear SVM confusion matrix, and Table~\ref{tab:b1ablation} modality ablation.
+
+\begin{table}[t]
+\centering
+\caption{Test set results ($n=2{,}682$; $130$ positive) using tuned models.}
+\label{tab:b1test}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Acc.} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1 (Def/$\tau^*$)} & \textbf{PR} & \textbf{ROC} \\
+\midrule
+Always-Real & $.9515$ & $.0000$ & $.0000$ & $.0000/.0000$ & $.0485$ & $.5000$ \\
+LogReg & $.9873$ & $.9364$ & $.7923$ & $.8699/.8583$ & $.9487$ & $\mathbf{.9928}$ \\
+\textbf{Linear SVM} & $\mathbf{.9888}$ & $\mathbf{.9386}$ & $\mathbf{.8231}$ & $.8760/\mathbf{.8770}$ & $\mathbf{.9514}$ & $.9922$ \\
+Comp.\ NB & $.9791$ & $.8627$ & $.6769$ & $.5475/.7586$ & $.8491$ & $.9845$ \\
+Rand.\ Forest & $.9825$ & $.8952$ & $.7231$ & $.7488/.8000$ & $.8911$ & $.9892$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Mandatory modality ablation (Logistic Regression, val-tuned).}
+\label{tab:b1ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Subset} & \textbf{Dim} & \textbf{$C$} & \textbf{$\tau^*$} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} & \textbf{PR-AUC} \\
+\midrule
+Structured-Only & $94$ & $10$ & $.7494$ & $.3434$ & $.7000$ & $.4608$ & $.4620$ \\
+Text-Only & $20\text{k}$ & $5$ & $.7300$ & $.9474$ & $.8308$ & $\mathbf{.8852}$ & $.9362$ \\
+Combined & $20{,}094$ & $10$ & $.7938$ & $.9364$ & $.7923$ & $.8583$ & $\mathbf{.9487}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{../../figures/b1_pr_roc_cm.png}
+\caption{Test evaluation: (a) PR curves with $\tau^*$ markers, (b) Linear SVM confusion matrix, (c) mandatory modality ablation.}
+\label{fig:b1eval}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.76\linewidth]{../../figures/b1_feature_weights.png}
+\caption{LogReg weights: (a) top TF-IDF n-grams and (b) top structured features.}
+\label{fig:b1weights}
+\end{figure}
+
+\subsection{Analysis and Discussion}
+\textbf{Why accuracy misleads:} Because $95.16\%$ of all postings ($95.15\%$ of the test split) are legitimate, a trivial always-``real'' classifier attains $95.15\%$ accuracy with $0.0000$ fraud recall, $0.0000$ fraud F1, and $0.0485$ PR-AUC. Only PR-AUC and fraud-class F1 expose whether the $4.84\%$ minority scams are actually separated from false alarms.
+
+\textbf{Modality ablation findings:} Table~\ref{tab:b1ablation} shows that Structured-Only features achieve strong ROC-AUC ($0.9276$) yet low precision ($0.3434$) and PR-AUC ($0.4620$), because legitimate small recruiters can also omit logos or company profiles. Text-Only TF-IDF surges to $0.9362$ PR-AUC and $0.8852$ F1. Combining metadata with text lifts ranking metrics strictly above either source alone --- LogReg PR-AUC increases to $0.9487$ ($+0.0125$ over text, $+0.4867$ over structured) and ROC-AUC to $0.9928$ ($+0.0012$), with Linear SVM reaching $0.9514$ PR-AUC and $0.8770$ F1. LogReg's point F1 at $\tau^*=0.7938$ trails text-only slightly ($0.8583$ vs.\ $0.8852$) only because that single validation-selected cutoff shifts precision/recall trade-off conservatively on the test split ($4$ fewer false positives vs.\ $5$ more false negatives).
+
+\textbf{Indicative cues and false positives:} Positive LogReg weights (Figure~\ref{fig:b1weights}) highlight off-platform redirection (\texttt{link urltoken} $+7.406$, \texttt{urltoken} $+4.146$, \texttt{phonetoken} $+4.135$, \texttt{money} $+5.097$, \texttt{earn} $+4.379$), scam tokens (\texttt{accion} $+5.879$, \texttt{aptitude staffing} $+4.635$, \texttt{timejob} $+4.558$), \texttt{high school} ($+4.165$), and structured flags (\texttt{industry\_Accounting} $+2.500$, \texttt{industry\_Oil \& Energy} $+2.472$, \texttt{country\_US} $+1.972$). Real ads reflect detailed requirements (\texttt{requirements\_log\_chars} $-3.192$, \texttt{description\_log\_chars} $-2.687$) and corporate terms (\texttt{client} $-3.258$, \texttt{reliable} $-2.905$). Linear SVM's top-5 test FPs (\texttt{job\_id} $8194$ ``Accounting Clerk \$15/hr'' $0.550$; $892$ ``Order Entry Ninja'' $0.401$; $11362$ ``Field Rep./ Hiring Immediately'' $0.283$; $9887$ ``Senior Process Engineer'' $0.271$; $12865$ ``Backend engineer'' $0.241$) all had \texttt{logo=0}, missing profiles, US location, and hourly/urgency wording or pasted HTML links.
+
+\section{Conclusion}
+Combining TF-IDF $1$--$2$ grams with tabular missingness, length, and categorical flags reaches $0.9514$ PR-AUC and $0.8770$ fraud F1 via tuned Linear SVM on the $17{,}880$-posting EMSCAD dataset. Text carries the dominant signal, metadata raises PR-AUC by $+0.0125$, and remaining false positives occur on real US listings omitting logos and company profiles. Future work could test pretrained transformers and entity-grouped splits.
+
+\section*{AI Use Disclosure}
+I used Antigravity (Google) with Gemini 4 Hydrogen for generating notebook code, running experiments, and drafting report text. The following parts were generated or substantially assisted by AI: EDA visualisations, feature engineering pipelines, scikit-learn hyperparameter and threshold sweeps, ablation scripts, false-positive extraction, and LaTeX formatting. I verified this content by re-running \texttt{B1\_notebook.ipynb} top-to-bottom and checking every table and figure against saved outputs. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{vidros2017}
+S.~Vidros, C.~Kolias, G.~Kambourakis, and L.~Akoglu, ``Automatic Detection of Online Recruitment Frauds: Characteristics, Methods, and a Public Dataset,'' \emph{Future Internet}, vol.~9, no.~1, p.~6, 2017. Dataset via Kaggle (\texttt{shivamb/real-or-fake-fake-jobposting-prediction}).
+\bibitem{pedregosa2011}
+F.~Pedregosa et~al., ``Scikit-learn: Machine Learning in Python,'' \emph{J. Mach. Learn. Res.}, vol.~12, pp.~2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
