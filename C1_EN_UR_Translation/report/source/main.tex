@@ -1,0 +1,193 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{array}
+
+% Native Urdu script support in XeTeX/Tectonic via system Geeza Pro Arabic/Urdu font
+\newfontfamily\urdufont[Script=Arabic,Path=/System/Library/Fonts/]{GeezaPro.ttc}
+\TeXXeTstate=1
+\newcommand{\ur}[1]{{\urdufont\beginR #1\endR}}
+
+\setlength{\textfloatsep}{3pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3pt plus 1pt minus 1pt}
+\setlength{\dbltextfloatsep}{4pt plus 1pt minus 1pt}
+\setlength{\dblfloatsep}{3pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{1pt}
+
+\renewcommand{\thesection}{\arabic{section}.}
+\renewcommand{\thesubsection}{\arabic{section}.\arabic{subsection}}
+\makeatletter
+\def\@seccntformat#1{\csname the#1\endcsname\ }
+\makeatother
+
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\footnotesize \textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[3pt]
+{\LARGE \bfseries Task C1: English-to-Urdu Neural Machine Translation}\\[4pt]
+{\normalsize Nasir Hussain \ \textbar\ \ Roll No.\ 70177891 \ \textbar\ \ Section B}\\[2pt]
+{\footnotesize Repository: \url{https://github.com/NASIR-stack/AI101-ML-Assignment-70177891} \ \textbar\ \ Instructor: Dr.\ Muhammad Awais, AI Architect}
+\end{center}
+\vspace{2pt}
+}]
+
+\section{Introduction}
+English-to-Urdu neural machine translation (NMT) must bridge divergent word order (SVO to SOV), opposite writing directions, and rich Urdu morphology, while filtering noisy web/subtitle pairs in OPUS-100. We clean OPUS-100 (\texttt{en-ur}), train a compact 3.98M-parameter BiGRU encoder--decoder with Luong attention over SentencePiece BPE ($8\text{k}$) on a 50k subset, compare greedy vs.\ beam ($k=4$) decoding, and benchmark against pretrained \texttt{Helsinki-NLP/opus-mt-en-ur} on the 2,000 test pairs. Our main finding is that beam search ($k=4$) improves our BiGRU from $3.45$ to $3.84$ sacreBLEU, while pretrained MarianMT reaches $25.60$ sacreBLEU ($45.66$ chrF).
+
+\section{Problem Statement}
+Given an English sequence $\mathbf{x}=(x_1,\dots,x_S)$, learn a conditional autoregressive model $p(\mathbf{y}\mid\mathbf{x})=\prod_{t=1}^{T} p(y_t\mid y_{<t},\mathbf{x})$ generating an Urdu translation $\mathbf{y}=(y_1,\dots,y_T)$. Evaluation on all $2{,}000$ official test pairs uses corpus \textbf{sacreBLEU} and \textbf{chrF} (character $n$-gram F-score suited to Urdu morphology). Hardware constraint: training runs on an Intel Core i9-9980HK CPU without a GPU, motivating a 50k subset and vectorised GRU attention.
+
+\section{Dataset Used}
+We use \textbf{OPUS-100} (\texttt{Helsinki-NLP/opus-100}, \texttt{en-ur})~\cite{zhang2020}, comprising $753{,}913$ raw training pairs, $2{,}000$ validation, and $2{,}000$ test pairs. Five sequential cleaning filters are applied to train/validation: (1) non-empty ($753{,}913\to 753{,}913$); (2) deduplication ($\to 724{,}408$, $-29{,}505$); (3) token length ratio $\le 3$ ($\to 719{,}690$, $-4{,}718$); (4) max $30$ whitespace tokens ($\to 432{,}566$, $-287{,}124$); and (5) Urdu script check \texttt{[\textbackslash u0600-\textbackslash u06FF]} ($\to 431{,}215$, $-1{,}351$). We sample $50{,}000$ training pairs (\texttt{seed=42}; $0$ overlap with the $2{,}000$ test pairs), keep $1{,}331$ clean validation pairs, and evaluate on all $2{,}000$ official test pairs.
+
+\section{Dataset Statistics}
+Table~\ref{tab:c1stats} summarises corpus lengths, word vs.\ BPE vocabulary sizes, and test OOV rates. Word-level OOV is $5.96\%$ (EN) and $4.74\%$ (UR), justifying SentencePiece BPE ($8{,}000$ merges), which cuts test \texttt{<unk>} rates to $0.39\%$ (EN) and $1.26\%$ (UR). Figure~\ref{fig:c1loss} shows Model~1's 8-epoch loss curves (Val Loss $6.54\to 4.60$).
+
+\begin{table}[t]
+\centering
+\caption{Dataset statistics for OPUS-100 EN--UR (Task C1).}
+\label{tab:c1stats}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{2.95cm}p{5.15cm}@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Train raw $\to$ cleaned $\to$ sample & $753{,}913 \to 431{,}215 \to 50{,}000$ (seed $42$) \\
+Val (clean) / Test (official) & $1{,}331$ / $2{,}000$ ($0$ overlap with 50k train) \\
+Length EN (train / test) & $13.86\pm 6.63$ (med $13$) / $17.95\pm 18.32$ (med $12$) \\
+Length UR (train / test) & $16.04\pm 7.40$ (med $15$) / $21.61\pm 22.77$ (med $15$) \\
+Word vocab / test OOV & EN $31{,}815$ ($5.96\%$) / UR $19{,}542$ ($4.74\%$) \\
+BPE vocab / test \texttt{<unk>} & EN $8{,}000$ ($0.39\%$) / UR $8{,}000$ ($1.26\%$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\linewidth]{../../figures/c1_loss_curves.png}
+\caption{Model 1 (BiGRU + Luong attention) training and validation cross-entropy loss across 8 epochs on 50k pairs (CPU time: $28.60\text{ min}$).}
+\label{fig:c1loss}
+\end{figure}
+
+% Place full-width 10-example table early so LaTeX positions it at top of Page 2 (keeping all content within Pages 1-2)
+\begin{table*}[t]
+\centering
+\caption{Ten test-set translation examples (Source, Reference, Model 1 Beam $k=4$, Model 2 MarianMT).}
+\label{tab:c1examples}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{@{}lp{3.45cm}p{4.4cm}p{4.4cm}p{4.4cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Source (EN)} & \textbf{Reference (UR)} & \textbf{Model 1 (BiGRU Beam)} & \textbf{Model 2 (MarianMT)} \\
+\midrule
+1650 & OLLIE! & \ur{کی}! Ollie & \ur{میرے ہاں، میں جاؤ۔} & \ur{ہا؟} ! \\
+1960 & She won everything. & \ur{اس نے سب کچھ جیت لیا۔} & \ur{وہ ہر چیز پر قادر ہے} & \ur{انہوں نے سب کی جیتا جیتا۔} \\
+490 & Who shall enter the great fire; & \ur{جو بڑی آگ میں جائے گا} & \ur{جو آگ میں داخل ہو جائیں گے،} & \ur{جو قیامت کو بڑی آگ میں داخل ہو گا} \\
+754 & ABOUT TWENTY MILES EAST\dots & \ur{لاس اینجلس کے بیس میل دور مشرق۔} & \texttt{<unk> i <unk> i} ($\times 29$) & \ur{بیس ہزاروں ڈالر کے آخر میں۔} \\
+473 & Stop your vehicle now! I repeat\dots & \ur{اب ہم انحراف۔} & \texttt{<unk> i <unk> a <unk> i} (loop) & \ur{اب آپ کی گاڑی کو روکو\dots} \\
+1099 & Allah; there is no Allah save Him\dots & \ur{اللہ کے سوا کوئی لائقِ عبادت نہیں\dots} & \ur{یہ اللہ کے سوا کوئی معبود نہیں ہے} & \ur{اللہ کے سوا کوئی الہ نہیں ہے\dots} \\
+11 & It is most hateful in the sight of God\dots & \ur{اللہ کے نزدیک بہت سخت ناپسندیدہ بات\dots} & \ur{یہ اللہ کی بات ہے اگر تم سچے ہو\dots} & \ur{اللہ کے نزدیک یہ بڑی ناراضی کی بات\dots} \\
+729 & Whosoever obeys the Messenger\dots & \ur{جس نے رسول کا حکم مانا بیشک\dots} & \ur{اور جو رسول نے کہا کہ اللہ کی طرف\dots} & \ur{جس نے رسول کا حکم مانا بیشک اس نے\dots} \\
+693 & As for the thief -male or female-\dots & \ur{اور جو مرد یا عورت چور ہو تو ان کا\dots} & \ur{اور جو کچھ ان کے درمیان ہے} (loop) & \ur{اور چور، خواہ عورت ہو یا مرد، دونوں\dots} \\
+366 & In 2013, APS' central organizing\dots & \ur{سال دو ہزار تیرہ میں اے پی ایس\dots} & \texttt{<unk> i <unk> i} ($\times 29$) & 2013\ur{ء میں مرکزی تنظیم نے اپنی\dots} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Methodology}
+\subsection{Learning Setting}
+We compare (1) a custom 1-layer Bidirectional GRU encoder with \textbf{Luong general attention}~\cite{luong2015} and GRU decoder ($3{,}984{,}704$ params), chosen because vectorised attention enables practical CPU training with alignment interpretability, and (2) pretrained \texttt{Helsinki-NLP/opus-mt-en-ur} (MarianMT Transformer, $76.4\text{M}$ params)~\cite{tiedemann2020}.
+
+\subsection{Data Split Approach}
+Both SentencePiece BPE models (\texttt{vocab=8000}) are fitted strictly on the $50{,}000$ training pairs to prevent test leakage. Validation loss ($n=1{,}331$) drives \texttt{ReduceLROnPlateau} and early stopping; all models are scored once on the $2{,}000$ test pairs using \texttt{sacrebleu}~\cite{post2018}.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:c1hparams} lists architecture, optimiser, and hardware settings.
+
+\begin{table}[t]
+\centering
+\caption{Model 1, Model 2, and training hardware settings.}
+\label{tab:c1hparams}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{2.15cm}p{5.95cm}@{}}
+\toprule
+\textbf{Component} & \textbf{Configuration} \\
+\midrule
+Tokeniser & SentencePiece BPE, $8{,}000$ pieces/lang, \texttt{cov=0.9995} \\
+Model 1 (BiGRU) & $\text{emb}=96$, BiGRU $\text{enc}=96$ ($192$), $\text{dec}=192$, $\text{out}=128$, $\text{drop}=0.2$ \\
+Optimiser & Adam ($\text{lr}=4\times 10^{-3}$), batch $256$, clip $1.0$, label smooth $0.05$ \\
+Schedule / Stop & Teacher forcing, max $8$ epochs (best ep.\ $8$), patience $3$ \\
+Hardware / Time & Intel Core i9-9980HK CPU ($8$ threads), $1{,}716.2\text{ s}$ ($28.6\text{ min}$) \\
+Model 2 (Pretr.) & \texttt{Helsinki-NLP/opus-mt-en-ur} ($76.4\text{M}$ params), beam $=4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Results}
+Table~\ref{tab:c1results} reports test metrics on all $2{,}000$ pairs. Figures~\ref{fig:c1len} and~\ref{fig:c1attn} show length-bucket BLEU/chrF and attention heat-maps, and Table~\ref{tab:c1examples} presents $10$ translation examples.
+
+\begin{table}[t]
+\centering
+\caption{Test-set results ($n=2{,}000$) and error diagnostics. Best in \textbf{bold}.}
+\label{tab:c1results}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{System} & \textbf{BLEU} & \textbf{chrF} & \textbf{Time (s)} & \textbf{\texttt{<unk>} (\%)} & \textbf{Rep.\ (\%)} \\
+\midrule
+Model 1 (Greedy) & $3.45$ & $17.75$ & $4.4$ & $16.35\%$ & $52.35\%$ \\
+Model 1 (Beam $k=4$) & $3.84$ & $17.39$ & $211.8$ & $18.35\%$ & $47.25\%$ \\
+\textbf{Model 2 (MarianMT)} & $\mathbf{25.60}$ & $\mathbf{45.66}$ & $913.6$ & $\mathbf{0.00\%}$ & $\mathbf{23.50\%}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{../../figures/c1_bleu_by_length.png}
+\caption{sacreBLEU (left) and chrF (right) across source sentence-length buckets on the 2,000 test pairs.}
+\label{fig:c1len}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{../../figures/c1_attention_heatmaps.png}
+\caption{Luong attention heat-maps: ALL-CAPS collapse to \texttt{<unk>} loop (left, Test \#1) vs.\ source--target alignment (right, Test \#9).}
+\label{fig:c1attn}
+\end{figure}
+
+\subsection{Analysis}
+\textbf{Model 1 vs.\ MarianMT gap \& contamination:} MarianMT leads by $21.76$ BLEU ($25.60$ vs.\ $3.84$) and $28.27$ chrF ($45.66$ vs.\ $17.39$) due to 19$\times$ larger capacity ($76.4\text{M}$ vs.\ $3.98\text{M}$), 6-layer Transformer attention, and millions of training pairs vs.\ 50k. Moreover, \textbf{OPUS contamination} is likely: OPUS-100 is drawn from the same OPUS pool (Tanzil, GNOME/KDE, OpenSubtitles) used to train \texttt{opus-mt-en-ur}.
+
+\textbf{Dominant errors:} Repetition loops ($52.35\%$ greedy; $47.25\%$ beam) and \texttt{<unk>} fallback loops ($16.35\%$/$18.35\%$) dominate Model~1. As Fig.~\ref{fig:c1attn} (left) shows, case-preserved BPE splits ALL-CAPS subtitles into rare single uppercase tokens, causing \texttt{<unk> i} loops (IDs 754, 473, 366). On lowercase religious prose (IDs 490, 1099), Model~1 learns clear alignments (Fig.~\ref{fig:c1attn}, right), though SOV order drift and phrase hallucination occur (ID 1960).
+
+\textbf{Sentence length \& beam search:} Model~1 BLEU rises from $0.33$ ($1\text{--}5$ noisy fragments) to $5.41$ ($16\text{--}20$ words), then drops to $2.17$ ($>30$ words) due to the $\le 30$-token training filter and GRU memory limits. Beam search ($k=4$) beats greedy in every bucket $\ge 6$ words ($3.84$ vs.\ $3.45$) and cuts repetition loops ($52.35\%\to 47.25\%$).
+
+\section{Conclusion}
+Cleaning OPUS-100 ($753\text{k}\to 431\text{k}$) and SentencePiece BPE ($8\text{k}$) enabled our 3.98M-parameter BiGRU+Luong model to converge smoothly on CPU ($3.84$ BLEU with beam $k=4$), trailing pretrained MarianMT ($25.60$ BLEU). Next, lowercasing English BPE and training a multi-layer Transformer on all 431k pairs on GPU (Colab notebook included) would remove ALL-CAPS \texttt{<unk>} loops and narrow the gap.
+
+\section*{AI Use Disclosure}
+I used Antigravity (Google) with Gemini 4 Hydrogen for generating notebook code, running experiments, and drafting report text. The following parts were generated or substantially assisted by AI: OPUS-100 cleaning script, SentencePiece setup, PyTorch BiGRU+Luong model, greedy/beam decoding, MarianMT evaluation, attention heat-maps, and XeLaTeX formatting. I verified this content by executing the notebook top-to-bottom and checking all metrics, plots, and Urdu examples against saved outputs. All experiments, results and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{zhang2020} B.\ Zhang et al., ``Improving massively multilingual neural machine translation,'' \emph{ACL}, 2020. Dataset: \url{https://huggingface.co/datasets/Helsinki-NLP/opus-100}.
+\bibitem{tiedemann2020} J.\ Tiedemann and S.\ Thottingal, ``OPUS-MT --- Building open translation services for the World,'' \emph{EAMT}, 2020. Model: \url{https://huggingface.co/Helsinki-NLP/opus-mt-en-ur}.
+\bibitem{luong2015} M.-T.\ Luong, H.\ Pham, and C.\ D.\ Manning, ``Effective approaches to attention-based neural machine translation,'' \emph{EMNLP}, 2015.
+\bibitem{post2018} M.\ Post, ``A call for clarity in reporting BLEU scores,'' \emph{WMT}, 2018.
+\end{thebibliography}
+
+\end{document}
