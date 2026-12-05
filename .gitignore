@@ -1,11 +1,6 @@
 # Datasets and large model files (> 50 MB)
-data/*.csv
-data/*.xlsx
-data/*.zip
-data/*.json
-data/*.parquet
-data/*.txt
-!data/README.md
+**/data/*
+!**/data/README.md
 *.pt
 *.pth
 *.h5
