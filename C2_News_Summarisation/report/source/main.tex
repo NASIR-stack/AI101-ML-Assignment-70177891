@@ -1,0 +1,180 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\usepackage{array}
+
+\setlength{\textfloatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\floatsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{3.5pt plus 1pt minus 1pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{1pt}
+\setcounter{topnumber}{4}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\textfraction}{0.05}
+
+\renewcommand{\thesection}{\arabic{section}.}
+\renewcommand{\thesubsection}{\arabic{section}.\arabic{subsection}}
+\makeatletter
+\def\@seccntformat#1{\csname the#1\endcsname\ }
+\makeatother
+
+\begin{document}
+
+\twocolumn[{%
+\begin{center}
+{\footnotesize \textsc{The University of Lahore $\bullet$ Department of Intelligent Systems $\bullet$ AI-101 Introduction to Artificial Intelligence}}\\[4pt]
+{\LARGE \bfseries Task C2: Abstractive News Summarisation on BBC XSum}\\[5pt]
+{\normalsize Nasir Hussain \ \textbar\ \ Roll No.\ 70177891 \ \textbar\ \ Section B}\\[2pt]
+{\footnotesize Repository: \url{https://github.com/NASIR-stack/AI101-ML-Assignment-70177891} \ \textbar\ \ Instructor: Dr.\ Muhammad Awais, AI Architect}
+\end{center}
+\vspace{4pt}
+}]
+
+\section{Introduction}
+Extreme abstractive summarisation condenses a full news report into a single headline-style sentence without copying lead paragraphs verbatim. On deterministic $20\text{k}/1\text{k}/1\text{k}$ subsets of BBC XSum, we compare an extractive \textbf{Lead-1} baseline, a scratch-trained \textbf{BiGRU + Luong Attention} sequence-to-sequence model ($1.46\text{M}$ params), and pretrained \texttt{t5-small} ($60.5\text{M}$ params, zero-shot vs.\ CPU decoder fine-tuning) using beam search with trigram blocking. Local decoder fine-tuning lifts Test ROUGE-1/2/L from $19.00/2.30/13.54$ (zero-shot) and $16.40/3.17/13.84$ (BiGRU) to $\mathbf{24.91/5.77/18.98}$, yet a manual audit of $20$ summaries reveals $14/20$ factual distortions.
+
+\section{Problem Statement}
+Given a multi-paragraph BBC article $\mathbf{x}$, generate an abstractive one-sentence summary $\hat{\mathbf{y}}$ matching human reference $\mathbf{y}$. Models are evaluated once on the same $1{,}000$ test articles using \textbf{ROUGE-1}, \textbf{ROUGE-2}, and \textbf{ROUGE-L} F1 scores alongside average output length, repetition rate, input truncation loss, and faithfulness.
+
+\section{Dataset Used}
+We use the \emph{XSum (Extreme Summarisation)} corpus~\cite{narayan2018} (\texttt{EdinburghNLP/xsum}), whose official splits contain $204{,}045$ train, $11{,}332$ validation, and $11{,}334$ test BBC articles paired with single-sentence introductory summaries written independently of the opening body paragraph. Following experimental guidelines ($\text{seed}=42$), we sample $20{,}000$ training, $1{,}000$ validation, and $1{,}000$ test pairs.
+
+\section{Dataset Statistics}
+Table~\ref{tab:c2stats} and Figure~\ref{fig:c2eda} quantify XSum's length skew and extreme abstractiveness. Training articles average $369.9$ words (median $295.0$, $95$th pct $920.0$; $33.76\%$ exceed $400$ words), whereas reference summaries tightly cluster around $21.1$ words (median $21.0$, $95$th pct $29.0$), giving a mean compression ratio of $18.36\times$ (median $14.09\times$). Crucially, $\mathbf{38.02\%}$ of unigrams and $\mathbf{83.15\%}$ of bigrams in gold summaries never appear in their source articles.
+
+\begin{table}[t]
+\centering
+\caption{XSum subset statistics ($20\text{k}$ train / $1\text{k}$ val / $1\text{k}$ test).}
+\label{tab:c2stats}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}p{2.75cm}p{5.05cm}@{}}
+\toprule
+\textbf{Property} & \textbf{Observed Value} \\
+\midrule
+Subsets ($\text{seed}=42$) & $20{,}000$ train / $1{,}000$ val / $1{,}000$ test \\
+Article words (train) & Mean $369.9$, med $295.0$, $95$th $920.0$ ($33.76\%>400$) \\
+Summary words (train) & Mean $21.1$, med $21.0$, $95$th $29.0$ \\
+Compression ratio & Mean $18.36\times$, median $14.09\times$ \\
+Novel n-grams (gold) & $38.02\%$ novel unigrams / $\mathbf{83.15\%}$ novel bigrams \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\linewidth]{../../figures/c2_eda.png}
+\caption{XSum 20k EDA: (a) article words, (b) summary words, (c) novel n-grams.}
+\label{fig:c2eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Tokenisation and Extractive Baseline}
+Sentence-level \textbf{Lead-1} extracts the first NLTK sentence of each article. For Model~1, an $8{,}000$-piece SentencePiece BPE tokeniser was fit strictly on the $20{,}000$ training pairs ($400$ max source subwords; $40$ max target subwords). For Model~2, we use the Hugging Face \texttt{t5-small} WordPiece/SentencePiece vocabulary with the prefix \texttt{"summarize: "}.
+
+\subsection{Summarisation Models}
+\textbf{Model 1 (BiGRU + Attention, $1.46\text{M}$ params):} A $1$-layer bidirectional GRU encoder ($\text{emb}=128$, $\text{hid}=96\times 2$) paired with a weight-tied $192$-d GRU decoder using Luong general attention masked over padding tokens, trained from scratch on $20\text{k}/1\text{k}$ pairs for $6$ epochs ($\text{batch}=128$, \texttt{AdamW} $\text{lr}=2\times 10^{-3}$, greedy decoding).
+
+\textbf{Model 2} (\texttt{t5-small}, $60.5\text{M}$ params~\cite{raffel2020}): Benchmark profiling on this CPU (Intel Core i9-9980HK, $8$ PyTorch threads, no CUDA/MPS) measured $8.33\text{s/step}$ for full unfrozen training ($\approx 173.5\text{ min/epoch}$ on $20\text{k}$ samples). We report hardware honestly: we evaluate \texttt{t5-small} zero-shot and perform local decoder-only fine-tuning (freezing encoder weights, updating $35.3\text{M}$ decoder+LM-head params for $160$ steps / $2{,}560$ pairs at $\text{batch}=16$, $\text{max\_src}=256$, $\text{lr}=3\times 10^{-4}$), plus provide \texttt{C2\_notebook\_colab.ipynb} for full GPU training. Both T5 variants decode with $\text{num\_beams}=3$ and \texttt{no\_repeat\_ngram\_size=3}.
+
+\subsection{Training Progression}
+Table~\ref{tab:c2train} and Figure~\ref{fig:c2eval}(a--b) document convergence: Model~1 reduces validation cross-entropy from $6.4871 \rightarrow 5.0193$ in $2{,}737.8\text{s}$; T5 decoder tuning drops $256$-sample validation loss from $3.9943 \rightarrow 2.7564$ in $737.5\text{s}$.
+
+\begin{table}[t]
+\centering
+\caption{Model training configuration and CPU execution timings.}
+\label{tab:c2train}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{Trainable} & \textbf{Budget} & \textbf{Best Val Loss} & \textbf{Train / Dec.\ (s)} \\
+\midrule
+BiGRU+Attn & $1.46\text{M}$ & $6$ epochs ($20\text{k}$) & $5.0193$ & $2{,}737.8\text{s}$ / --- \\
+T5 Zero-Shot & $0$ & Pretrained only & $3.9943$ & $0$ / $596.0\text{s}$ \\
+T5 Decoder-FT & $35.3\text{M}$ & $160$ steps ($2.56\text{k}$) & $\mathbf{2.7564}$ & $737.5\text{s}$ / $506.4\text{s}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Test ROUGE Comparison and Representative Examples}
+Table~\ref{tab:c2rouge} and Figure~\ref{fig:c2eval}(c) report single-pass test evaluation ($n=1{,}000$). Local decoder-tuned \texttt{t5-small} achieves the top ROUGE-1 ($24.91$), ROUGE-2 ($5.77$), and ROUGE-L ($18.98$) while matching target brevity ($17.95$ words vs.\ $21.1$ gold). Model~1 beats Lead-1 on ROUGE-2 ($3.17$ vs.\ $1.62$) and ROUGE-L ($13.84$ vs.\ $12.35$) despite scratch training. Table~\ref{tab:c2ex} shows five test comparisons.
+
+\begin{table}[t]
+\centering
+\caption{Held-out test ROUGE F1 (\%) on XSum ($n=1{,}000$) \& truncation check ($n=200$).}
+\label{tab:c2rouge}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model / Setting} & \textbf{R-1} & \textbf{R-2} & \textbf{R-L} & \textbf{Len} \\
+\midrule
+Lead-1 (Extractive) & $16.77$ & $1.62$ & $12.35$ & $21.11$ \\
+BiGRU+Attn (Scratch) & $16.40$ & $3.17$ & $13.84$ & $21.40$ \\
+T5-small (Zero-Shot) & $19.00$ & $2.30$ & $13.54$ & $24.25$ \\
+\textbf{T5-small (Decoder-FT)} & $\mathbf{24.91}$ & $\mathbf{5.77}$ & $\mathbf{18.98}$ & $17.95$ \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Truncation Check (T5-FT, $n=200$ test articles)}} \\
+Max Input $= 128$ tokens & $22.20$ & $4.46$ & $17.65$ & $16.76$ \\
+Max Input $= 256$ tokens & $23.38$ & $5.52$ & $18.16$ & $17.89$ \\
+Max Input $= 400$ tokens & $\mathbf{24.20}$ & $\mathbf{5.58}$ & $\mathbf{18.43}$ & $18.19$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{../../figures/c2_training_rouge.png}
+\caption{(a) BiGRU loss, (b) T5 fine-tuning loss, (c) test ROUGE-1/2/L.}
+\label{fig:c2eval}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Illustrative test summaries (Gold vs.\ Lead-1, Model 1, and Model 2).}
+\label{tab:c2ex}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}p{0.9cm}p{6.9cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Summaries (Gold / Lead-1 / BiGRU / T5-FT)} \\
+\midrule
+\#0 & \textbf{G:} Woman hurt in fatal hen crash helps trauma victims. \textbf{L1:} Sarah Johnson... hit by a lorry. \textbf{M1:} Man jailed for crash in US. \textbf{M2:} Woman who died after bus crash... has been jailed. \\
+\#5 & \textbf{G:} Scotland must beat Slovenia... \textbf{L1:} Scotland sit second bottom of Group F. \textbf{M1:} Scottish FA looking for the first time in the first time... \textbf{M2:} Scotland coach \emph{Mark} Strachan says... \\
+\#12 & \textbf{G:} Bots spam US regulator net neutrality rules. \textbf{L1:} Flood of automated comments to FCC. \textbf{M1:} Man killed in new form in US... \textbf{M2:} Flood of automated comments to FCC detected. \\
+\#25 & \textbf{G:} English health trusts ranked on mistakes. \textbf{L1:} League rates 120 trusts... \textbf{M1:} NHS of the NHS is cirer... \textbf{M2:} Patient safety charity announced ``new era''. \\
+\#42 & \textbf{G:} Former govt officer jailed 18 months... \textbf{L1:} Neil Trotter admitted taking pictures... \textbf{M1:} Man stabbed to death in Edinburgh... \textbf{M2:} Man admitted taking photos at Waverley \& Buchanan Galleries. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Analysis and Discussion}
+\textbf{Why Lead-1 scores poorly on XSum:} Unlike CNN/DailyMail, where bulleted highlights closely copy opening sentences, XSum headlines summarise the whole narrative using $\mathbf{83.15\%}$ novel bigrams and $38.02\%$ novel unigrams absent from the body, plus noisy boilerplate headers (\emph{``Media playback is not supported...''} in \#5). Consequently, Lead-1 attains just $1.62$ ROUGE-2 despite matching gold length ($21.11$ vs.\ $21.1$ words).
+
+\textbf{Hallucination audit of 20 Model 2 summaries:} Manually reading $20$ randomly sampled T5-FT test summaries ($\text{seed}=42$) against full source articles found $\mathbf{14/20}$ ($\mathbf{70\%}$) containing factual hallucinations: $3/20$ extrinsic entity errors absent from the document (e.g.\ \emph{``Jeremy Robinson''} instead of Charlton's Karl Robinson in \#913, \emph{``Italian man''} sent email vs.\ email sent from Italy in \#95, \emph{``in Germany''} in \#32) and $11/20$ intrinsic role/location conflations (e.g.\ claiming a car was stolen \emph{``from a police station in Sussex''} vs.\ Patcham home in \#142; conflating M8 with M77 \emph{``junction 8 Kilmaurs''} in \#758; blaming Tymoshenko for failing the EU deal in \#432; calling a 11-year-old girl a \emph{``woman''} discharged by \emph{``a doctor''} in \#604). Training on abstractive summaries rich in external background ($83\%$ novel bigrams) pressures decoders to hallucinate plausible news tropes.
+
+\textbf{Truncation cost and phrase repetition:} Because $33.76\%$ of XSum articles exceed $400$ words, Table~\ref{tab:c2rouge} shows truncating T5 input from $400 \rightarrow 256 \rightarrow 128$ tokens drops ROUGE-1 monotonically ($24.20 \rightarrow 23.38 \rightarrow 22.20$, a $-2.00$ point loss). Meanwhile, greedy Model~1 exhibits severe degeneracy: $\mathbf{89.20\%}$ of summaries contain repeated bigrams and $\mathbf{74.40\%}$ repeated trigrams (vs.\ $8.50\%$ / $1.00\%$ in T5-FT with \texttt{no\_repeat\_ngram\_size=3}), e.g.\ \emph{``for the first time in the first time''} (\#5), driven by greedy decoding + weak scratch-trained attention loops, which trigram blocking directly suppresses in Model~2.
+
+\section{Conclusion}
+On XSum ($20\text{k}/1\text{k}/1\text{k}$), decoder-tuned \texttt{t5-small} achieved $24.91/5.77/18.98$ ROUGE-1/2/L, outperforming Lead-1 ($16.77/1.62/12.35$) and scratch BiGRU+Attention ($16.40/3.17/13.84$). Lead-1 fails due to $83.15\%$ novel bigrams, greedy BiGRU suffers $74.4\%$ trigram repetition, truncation loses $2.0$ ROUGE-1 ($400\rightarrow 128$), and $14/20$ Model~2 summaries exhibit factual hallucinations. Full GPU fine-tuning (\texttt{C2\_notebook\_colab.ipynb}) with factuality reranking is recommended next.
+
+\section*{AI Use Disclosure}
+I used Antigravity (Google) with Gemini 4 Hydrogen for generating notebook code, SentencePiece and PyTorch BiGRU+Attention training scripts, Hugging Face \texttt{t5-small} evaluation/decoder-tuning code, ROUGE/truncation scripts, Colab notebook conversion, and LaTeX formatting. I verified every output by executing \texttt{C2\_notebook.ipynb} locally, personally reading the $20$ sampled summaries against full source articles, and checking all tables and plots against notebook outputs.
+
+\begin{thebibliography}{9}
+\bibitem{narayan2018}
+S.~Narayan, S.~B. Cohen, and M.~Lapata, ``Don't Give Me the Details, Just the Summary! Topic-Aware Convolutional Neural Networks for Extreme Summarization,'' in \emph{Proc.\ EMNLP}, 2018. Dataset: \texttt{EdinburghNLP/xsum}.
+\bibitem{raffel2020}
+C.~Raffel et~al., ``Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer,'' \emph{J. Mach. Learn. Res.}, vol.~21, pp.~1--67, 2020.
+\end{thebibliography}
+
+\end{document}
